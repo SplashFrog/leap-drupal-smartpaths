@@ -94,8 +94,8 @@ function leap_smartpaths_token_info(): array {
  * Provides the actual string replacements for the custom Pathauto patterns.
  * NOTE: For `[node:parent_path]` to preserve its forward slashes during
  * generation (rather than converting them to hyphens), 'parent_path' MUST
- * be added to the pathauto 'safe_tokens' configuration array. Our module's
- * recipe handles this automatically via Config Actions.
+ * be added to the pathauto 'safe_tokens' configuration array. This module
+ * registers it on install; see _leap_smartpaths_register_safe_token().
  */
 function leap_smartpaths_tokens(string $type, array $tokens, array $data, array $options, BubbleableMetadata $bubbleable_metadata): array {
   $replacements = [];
