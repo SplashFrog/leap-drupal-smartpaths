@@ -59,7 +59,7 @@ The module strictly separates the concept of "Cascading Inheritance" from "URL D
    When an entity is saved (manually or via Pathauto), the system performs a **Surgical Strip**. It uses a strict regex to strip any known prefixes from the very beginning of the alias (preventing duplicate `/trash/archived/node` structures), and then prepends the prefix specific to the entity's *current* state.
 
 ### The Tokens
-- `[node:parent_path]`: Recursively builds the URL prefix. **Crucial:** Ensure `parent_path` is added to your Pathauto 'Safe tokens' list in configuration, otherwise Drupal will convert the forward slashes `/` into hyphens `-`. (Our recipe handles this automatically).
+- `[node:parent_path]`: Recursively builds the URL prefix. **Crucial:** Ensure `parent_path` is added to your Pathauto 'Safe tokens' list in configuration, otherwise Drupal will convert the forward slashes `/` into hyphens `-`. (This module registers the safe token automatically when it is installed.)
 - `[node:optional_title]`: Uses the `field_optional_path` if provided, otherwise falls back to the standard node title. This allows editors to have long page titles (H1s) but short URL slugs.
 
 ---

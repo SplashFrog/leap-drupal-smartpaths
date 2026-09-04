@@ -7,8 +7,3 @@ install:
   - token
   - views
   - tagify
-config:
-  actions:
-    pathauto.settings:
-      addItem:
-        safe_tokens: parent_path
