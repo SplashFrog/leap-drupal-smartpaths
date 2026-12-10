@@ -2,14 +2,10 @@
 
 /**
  * @file
+ * Install and update functions for the Smart Paths module.
  */
 
 declare(strict_types=1);
-
-/**
- * @file
- * Installation and update functions for the LEAP Starter - Smart Paths module.
- */
 
 /**
  * Implements hook_install().

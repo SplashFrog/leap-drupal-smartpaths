@@ -1,82 +1,119 @@
-# Splash Frog - LEAP Smart Paths
+# Smart Paths
 
-**Enterprise state-aware hierarchical URL alias management for Drupal 11.**
+Smart Paths builds nested URL aliases from parent content references, for
+example `/services/consulting/enterprise`. Each node can point to a parent
+node, and the module turns that chain into a Pathauto alias. When a parent is
+renamed or moved, its descendants' aliases are updated too.
 
-The LEAP Smart Paths module solves the massive headache of managing nested URL aliases (e.g., `/services/consulting/enterprise`) and moderation state visibility (e.g., `/archived/services/...`) at an enterprise scale.
+It can also add a prefix to aliases by workflow state, so an archived page
+moves from `/services` to `/archived/services`.
 
-It replaces the brittle Drupal core Menu routing system with a robust Entity Reference chain, allowing content to inherently know its place in the site architecture.
+For a full description of the module, visit the
+[project page](https://github.com/SplashFrog/leap-drupal-smartpaths).
 
----
+To submit bug reports and feature suggestions, or to track changes, visit the
+[issue queue](https://github.com/SplashFrog/leap-drupal-smartpaths/issues).
 
-## ✨ Key Features
 
-- **Dynamic Nesting:** Introduces the `[node:parent_path]` Pathauto token. It recursively traverses up a node's "Parent Page" entity reference chain to build a full URL prefix dynamically.
-- **Cascading Updates:** If a parent node is renamed or moved, the `SmartPathsService` automatically cascades the URL update down to all of its children, grandchildren, and great-grandchildren.
-- **Configurable State Prefixing:** (The URL Decorator) Site builders can configure specific moderation workflow states to automatically prepend URL slugs. For example, moving a page to the `Archived` state can automatically change its URL from `/services` to `/archived/services`.
-- **Intelligent Opt-Outs:** (The Cascade Guard) Site builders can designate specific workflow states to "Opt-Out" of cascading updates. If a child node is in an opted-out state (like `Trash`), it will safely ignore structural changes made to its parent.
-- **Entity-Agnostic Prefixing:** The state prefixing engine works on **any** content entity that uses Pathauto and Content Moderation, including Nodes, Media, and Taxonomy Terms.
-- **Enterprise Performance Engine:** Capable of handling massive alias cascades (e.g., a parent with 5,000+ children) without causing PHP timeouts.
-  - **Hybrid Dispatch:** Small updates (<100 nodes) run synchronously. Large updates automatically trigger the **Drupal Batch API** to provide visual progress bars to the editor.
-  - **Flat Discovery:** Recursively flattens the descendant tree up-front to prevent infinite save loops.
-  - **Static Caching:** Uses `drupal_static` memory caching during tree traversal to eliminate 99% of redundant database queries when processing large batches.
+## Table of contents
 
----
+- Requirements
+- Installation
+- Configuration
+- How it works
+- Developer API
+- Maintainers
 
-## 🛠️ Requirements
 
-- **Drupal:** ^11.3
-- **PHP:** >=8.3
-- **Modules:** `pathauto`, `token`, `views`
+## Requirements
 
----
+- Drupal 11.3 or later
+- PHP 8.3 or later
+- [Pathauto](https://www.drupal.org/project/pathauto)
+- [Token](https://www.drupal.org/project/token)
+- Views (Drupal core)
+- Content Moderation (Drupal core) is optional. Without it, prefixes and
+  opt-outs use the published and unpublished status.
 
-## 🚀 Installation & Setup
 
-1. **Enable the Module:**
-   ```bash
-   drush en leap_smartpaths
-   ```
-2. **Apply the Fields Recipe:**
-   This module relies on specific fields (`field_parent_content` and `field_optional_path`) to construct the hierarchy. Apply the associated configuration recipe to attach these to your desired content types.
-   ```bash
-   drush recipe modules/contrib/leap_smartpaths/recipes/leap_smartpaths
-   ```
-   *Note: If you are using the LEAP Starter ecosystem, ensure the `leap_content` recipe is applied first.*
+## Installation
 
-3. **Configure Workflow Rules:**
-   Navigate to `/admin/config/search/leap-smartpaths` to configure your State Prefixes and Opt-Out rules.
+Install as you would normally install a contributed Drupal module. For further
+information, see
+[Installing Drupal Modules](https://www.drupal.org/docs/extending-drupal/installing-drupal-modules).
 
----
+```bash
+composer require splashfrog/leap_smartpaths
+drush en leap_smartpaths
+```
 
-## 🧩 How It Works
+The module adds `parent_path` to Pathauto's safe tokens when it is installed,
+so the slashes in `[node:parent_path]` are kept.
 
-### The Dual-Configuration Engine
-The module strictly separates the concept of "Cascading Inheritance" from "URL Decoration", allowing them to work together or entirely independently.
+Then apply the bundled recipe. It adds the `field_parent_content` and
+`field_optional_path` fields to the Basic page and Landing page content types,
+plus a `smart_paths` Pathauto pattern:
 
-1. **Opt-Out (Cascading Inheritance):**
-   When a parent's URL changes, the system looks at all children. If a child is in an "Opt-Out" state, it skips that child.
-2. **Prefixing (URL Decoration):**
-   When an entity is saved (manually or via Pathauto), the system performs a **Surgical Strip**. It uses a strict regex to strip any known prefixes from the very beginning of the alias (preventing duplicate `/trash/archived/node` structures), and then prepends the prefix specific to the entity's *current* state.
+```bash
+drush recipe modules/contrib/leap_smartpaths/recipes/leap_smartpaths
+```
 
-### The Tokens
-- `[node:parent_path]`: Recursively builds the URL prefix. **Crucial:** Ensure `parent_path` is added to your Pathauto 'Safe tokens' list in configuration, otherwise Drupal will convert the forward slashes `/` into hyphens `-`. (This module registers the safe token automatically when it is installed.)
-- `[node:optional_title]`: Uses the `field_optional_path` if provided, otherwise falls back to the standard node title. This allows editors to have long page titles (H1s) but short URL slugs.
+If you use Leap Starter, apply its `leap_content` recipe first.
 
----
 
-## 👨‍💻 Developer API
+## Configuration
 
-Developers can access the URL generation and mass-update logic directly via the strictly-typed service:
+1. Go to Administration » Configuration » Search and metadata » Smart Paths
+   (`/admin/config/search/leap-smartpaths`).
+2. For each workflow state, choose:
+   - **Opt-out:** content in this state is not updated when its parent moves,
+     and does not update its children when it moves.
+   - **URL prefix:** a slug added to the start of the alias, such as
+     `archived`. Use lowercase letters, numbers and hyphens only.
+3. Save the configuration.
+
+The "Administer Smart Paths" permission controls access to this page.
+
+
+## How it works
+
+### Tokens
+
+- `[node:parent_path]`: walks up the `field_parent_content` chain and builds
+  the URL prefix, for example `services/consulting`.
+- `[node:optional_title]`: uses `field_optional_path` when it is set, otherwise
+  the node title. Editors can keep a long page title and a short URL slug.
+
+A typical Pathauto pattern is `/[node:parent_path]/[node:optional_title]`.
+
+### Cascading updates
+
+When a parent node's alias changes, the module finds all of its descendants.
+Up to 100 descendants are updated during the save. Larger sets are handed to
+the Batch API in chunks of 50, with a progress bar. Descendants with Pathauto
+turned off, or in an opted-out state, are skipped.
+
+### State prefixes
+
+When content is saved, the module removes any configured prefix from the start
+of the alias, then adds the prefix for the content's current state. Moving
+between states never stacks prefixes such as `/archived/trashbin/...`. This
+works for any content entity with a path field, including manual aliases.
+
+
+## Developer API
+
+The `leap_smartpaths.logic` service exposes the URL logic:
 
 ```php
 /** @var \Drupal\leap_smartpaths\SmartPathsService $smart_paths */
 $smart_paths = \Drupal::service('leap_smartpaths.logic');
 
-// Apply a state prefix to a raw string manually:
-$decorated_alias = $smart_paths->applyStatePrefix('/my-raw-alias', $entity);
+// Apply the configured state prefix to an alias.
+$alias = $smart_paths->applyStatePrefix('/my-alias', $entity);
 ```
 
----
 
-## 🛡️ License
-This module is available under the standard Drupal General Public License (GPL) version 2 or later.
+## Maintainers
+
+- Michael Palmer, [Splash Frog](https://splashfrog.io)

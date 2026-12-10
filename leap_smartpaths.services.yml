@@ -5,7 +5,6 @@ services:
       - '@entity_type.manager'
       - '@pathauto.alias_cleaner'
       - '@pathauto.alias_uniquifier'
-      - '@renderer'
       - '@config.factory'
-      - '@module_handler'
       - '@cache_tags.invalidator'
+      - '@?content_moderation.moderation_information'

@@ -2,25 +2,22 @@
 
 /**
  * @file
+ * Hook implementations for the Smart Paths module.
+ *
+ * Editors set a parent for each node, and Pathauto tokens turn that chain into
+ * nested URL aliases (e.g. /services/consulting/enterprise). When a parent is
+ * moved or renamed, the change cascades to its descendants.
  */
 
 declare(strict_types=1);
 
-/**
- * @file
- * Hook implementations for the LEAP Starter - Smart Paths module.
- *
- * This module allows editors to define parent-child relationships between nodes
- * to automatically generate highly structured, deeply nested URL aliases
- * (e.g., /services/consulting/enterprise) via Pathauto tokens. It also handles
- * the complex cascading of those URLs if a parent node is ever moved or renamed.
- */
-
+use Drupal\Component\Utility\Html;
 use Drupal\Core\Entity\EntityInterface;
 use Drupal\Core\Render\BubbleableMetadata;
 use Drupal\node\NodeInterface;
 use Drupal\Core\Entity\ContentEntityInterface;
 use Drupal\Core\Routing\RouteMatchInterface;
+use Drupal\Core\Url;
 
 /**
  * Implements hook_help().
@@ -37,7 +34,7 @@ function leap_smartpaths_help(string $route_name, RouteMatchInterface $route_mat
     $output .= '<p>' . t('The Splash Frog Smart Paths module enables robust nested URL path functionality for nodes using parent content references, making it easy to create hierarchical site structures.') . '</p>';
     $output .= '<h3>' . t('Installation Instructions') . '</h3>';
     $output .= '<p>' . t('To configure the required parent content fields on your nodes, you must run the following Drush command from your project root:') . '</p>';
-    $output .= '<pre><code>' . $command . '</code></pre>';
+    $output .= '<pre><code>' . Html::escape($command) . '</code></pre>';
     $output .= '<h3>' . t('Custom Tokens') . '</h3>';
     $output .= '<p>' . t('The module provides two custom tokens for use in Pathauto patterns:') . '</p>';
     $output .= '<ul>';
@@ -45,9 +42,11 @@ function leap_smartpaths_help(string $route_name, RouteMatchInterface $route_mat
     $output .= '<li><code>[node:optional_title]</code>: ' . t('Uses the "Optional Path" (field_optional_path) if provided, otherwise falls back to the standard node title. This allows editors to have long page titles but short URL slugs.') . '</li>';
     $output .= '</ul>';
     $output .= '<h3>' . t('Automated Alias Updates') . '</h3>';
-    $output .= '<p>' . t('When a parent node\'s alias is updated, the module automatically cascades the change down to all of its children, ensuring the entire hierarchical URL structure remains consistent.') . '</p>';
+    $output .= '<p>' . t("When a parent node's alias is updated, the module automatically cascades the change down to all of its children, ensuring the entire hierarchical URL structure remains consistent.") . '</p>';
     $output .= '<h3>' . t('Configuration & Ignored States') . '</h3>';
-    $output .= '<p>' . t('Site administrators can configure which Workflow States (e.g., Draft, Archived) should be ignored by the Smart Paths engine. An ignored node will not update its URL when its parent moves, nor will moving a parent into an ignored state trigger updates to its children. To configure this, visit the <a href="/admin/config/search/leap-smartpaths">Smart Paths Settings page</a>.') . '</p>';
+    $output .= '<p>' . t('Site administrators can configure which Workflow States (e.g., Draft, Archived) should be ignored by the Smart Paths engine. An ignored node will not update its URL when its parent moves, nor will moving a parent into an ignored state trigger updates to its children. To configure this, visit the <a href=":url">Smart Paths Settings page</a>.', [
+      ':url' => Url::fromRoute('leap_smartpaths.settings')->toString(),
+    ]) . '</p>';
     $output .= '<h3>' . t('Smart Paths Service') . '</h3>';
     $output .= '<p>' . t('Developers can access the URL generation and bulk-update logic via the <code>leap_smartpaths.logic</code> service.') . '</p>';
 
@@ -143,14 +142,18 @@ function leap_smartpaths_pathauto_alias_alter(string &$alias, array &$context): 
   /** @var \Drupal\leap_smartpaths\SmartPathsService $smart_paths */
   $smart_paths = \Drupal::service('leap_smartpaths.logic');
 
-  // --- NEW: State Prefixing ---
-  // Apply the configured state prefix (e.g. /archived) to the alias.
-  // This now works for any content entity (Node, Media, etc.) that uses Pathauto.
+  // Apply the configured state prefix (e.g. /archived) to the alias. This
+  // works for any content entity (Node, Media, etc.) that uses Pathauto.
   $alias = $smart_paths->applyStatePrefix($alias, $entity);
-  // -----------------------------
+
   // The following cascading logic is specifically for hierarchical structures.
   // Currently, only Nodes use the field_parent_content field.
   if (!$entity instanceof NodeInterface || $context['op'] !== 'update') {
+    return;
+  }
+
+  // A parent in an opted-out state does not cascade to its children.
+  if ($smart_paths->isStateOptedOut($entity)) {
     return;
   }
 
@@ -175,7 +178,7 @@ function leap_smartpaths_pathauto_alias_alter(string &$alias, array &$context): 
  * is disabled or the user has manually edited the alias field).
  */
 function leap_smartpaths_entity_presave(EntityInterface $entity): void {
-  // Support any content entity (Nodes, Media, Taxonomy Terms, etc.) that has a path field.
+  // Support any content entity (Node, Media, Term, etc.) with a path field.
   if (!$entity instanceof ContentEntityInterface || !$entity->hasField('path')) {
     return;
   }
