@@ -1,0 +1,4 @@
+# Keep development files out of the Packagist dist archive.
+/.gitattributes export-ignore
+/phpcs.xml.dist export-ignore
+/tests export-ignore
