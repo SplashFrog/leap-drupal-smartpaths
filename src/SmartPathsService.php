@@ -4,13 +4,13 @@ declare(strict_types=1);
 
 namespace Drupal\leap_smartpaths;
 
-use Drupal\Core\Cache\Cache;
+use Drupal\content_moderation\ModerationInformationInterface;
 use Drupal\Core\Cache\CacheTagsInvalidatorInterface;
 use Drupal\Core\Config\ConfigFactoryInterface;
+use Drupal\Core\Entity\ContentEntityInterface;
 use Drupal\Core\Entity\EntityInterface;
+use Drupal\Core\Entity\EntityPublishedInterface;
 use Drupal\Core\Entity\EntityTypeManagerInterface;
-use Drupal\Core\Extension\ModuleHandlerInterface;
-use Drupal\Core\Render\RendererInterface;
 use Drupal\Core\StringTranslation\TranslatableMarkup;
 use Drupal\node\NodeInterface;
 use Drupal\pathauto\AliasCleanerInterface;
@@ -57,53 +57,47 @@ final class SmartPathsService {
    *   The Pathauto string cleaner.
    * @param \Drupal\pathauto\AliasUniquifierInterface $aliasUniquifier
    *   The Pathauto uniqueness enforcer.
-   * @param \Drupal\Core\Render\RendererInterface $renderer
-   *   The renderer service.
    * @param \Drupal\Core\Config\ConfigFactoryInterface $configFactory
    *   The config factory.
-   * @param \Drupal\Core\Extension\ModuleHandlerInterface $moduleHandler
-   *   The module handler.
    * @param \Drupal\Core\Cache\CacheTagsInvalidatorInterface $cacheInvalidator
    *   The cache tags invalidator.
+   * @param \Drupal\content_moderation\ModerationInformationInterface|null $moderationInformation
+   *   The moderation information service, or NULL when Content Moderation is
+   *   not installed.
    */
   public function __construct(
     private readonly EntityTypeManagerInterface $entityTypeManager,
     private readonly AliasCleanerInterface $aliasCleaner,
     private readonly AliasUniquifierInterface $aliasUniquifier,
-    private readonly RendererInterface $renderer,
     private readonly ConfigFactoryInterface $configFactory,
-    private readonly ModuleHandlerInterface $moduleHandler,
     private readonly CacheTagsInvalidatorInterface $cacheInvalidator,
+    private readonly ?ModerationInformationInterface $moderationInformation = NULL,
   ) {}
 
   /**
    * Helper: Determines the unique state identifier for an entity.
    *
-   * @param \Drupal\Core\Entity\EntityInterface $entity
+   * @param \Drupal\Core\Entity\ContentEntityInterface $entity
    *   The entity to evaluate.
    *
    * @return string
-   *   The machine name of the state (e.g., 'editorial__draft' or 'core__published').
+   *   The state machine name, e.g. 'editorial__draft' or 'core__published'.
    */
-  public function getEntityStateIdentifier(EntityInterface $entity): string {
+  public function getEntityStateIdentifier(ContentEntityInterface $entity): string {
     $current_state = '';
 
     // Check if the entity is actively using a moderation workflow.
-    if ($entity->hasField('moderation_state') && !$entity->get('moderation_state')->isEmpty()) {
-      $raw_state = $entity->get('moderation_state')->value;
-
-      if ($this->moduleHandler->moduleExists('content_moderation')) {
-        /** @var \Drupal\content_moderation\ModerationInformationInterface $mod_info */
-        $mod_info = \Drupal::service('content_moderation.moderation_information');
-        $workflow = $mod_info->getWorkflowForEntity($entity);
-        if ($workflow) {
-          $current_state = $workflow->id() . '__' . $raw_state;
-        }
+    if ($this->moderationInformation
+      && $entity->hasField('moderation_state')
+      && !$entity->get('moderation_state')->isEmpty()) {
+      $workflow = $this->moderationInformation->getWorkflowForEntity($entity);
+      if ($workflow) {
+        $current_state = $workflow->id() . '__' . $entity->get('moderation_state')->value;
       }
     }
 
     // Fallback: If no workflow applies, evaluate the core boolean status.
-    if (empty($current_state) && method_exists($entity, 'isPublished')) {
+    if (empty($current_state) && $entity instanceof EntityPublishedInterface) {
       $current_state = $entity->isPublished() ? 'core__published' : 'core__unpublished';
     }
 
@@ -113,13 +107,13 @@ final class SmartPathsService {
   /**
    * Evaluates whether a given entity's state is flagged as "opt-out".
    *
-   * @param \Drupal\Core\Entity\EntityInterface $entity
+   * @param \Drupal\Core\Entity\ContentEntityInterface $entity
    *   The entity to evaluate.
    *
    * @return bool
    *   TRUE if the state is opted-out, FALSE otherwise.
    */
-  public function isStateOptedOut(EntityInterface $entity): bool {
+  public function isStateOptedOut(ContentEntityInterface $entity): bool {
     $opt_out_states = $this->configFactory->get('leap_smartpaths.settings')->get('opt_out_states') ?? [];
     $current_state = $this->getEntityStateIdentifier($entity);
 
@@ -127,7 +121,7 @@ final class SmartPathsService {
   }
 
   /**
-   * Builds the individual page title slug using the optional field or node title.
+   * Builds a page's URL slug from the optional path field or the node title.
    *
    * @param \Drupal\node\NodeInterface $node
    *   The node.
@@ -149,7 +143,7 @@ final class SmartPathsService {
   }
 
   /**
-   * Recursively traverses up the entity reference chain to build the full prefix path.
+   * Walks up the parent reference chain to build the full prefix path.
    *
    * @param int|null $node_id
    *   Optional: The node ID to start traversal from.
@@ -205,15 +199,8 @@ final class SmartPathsService {
 
   /**
    * Helper function to get a single cleaned URL segment and parent ID.
-   *
-   * Optimized with static memory caching to prevent redundant DB lookups.
    */
   private function getParentPageData(int $node_id, array $options = []): array {
-    $cache = &drupal_static(__METHOD__, []);
-    if (isset($cache[$node_id])) {
-      return $cache[$node_id];
-    }
-
     $data = [
       'status' => FALSE,
       'path' => '',
@@ -222,7 +209,6 @@ final class SmartPathsService {
 
     $parent_node = $this->entityTypeManager->getStorage('node')->load($node_id);
     if (!$parent_node instanceof NodeInterface) {
-      $cache[$node_id] = $data;
       return $data;
     }
 
@@ -233,15 +219,14 @@ final class SmartPathsService {
       $data['id'] = $parent_node->get(self::PARENT_FIELD)->target_id;
     }
 
-    $cache[$node_id] = $data;
     return $data;
   }
 
   /**
    * Primary entry point to mass-update all children of a node recursively.
    *
-   * Uses a hybrid model: synchronous for small updates (<100) and Batch API
-   * for enterprise-scale updates.
+   * Updates up to BATCH_THRESHOLD descendants synchronously and hands larger
+   * sets to the Batch API.
    *
    * @param \Drupal\node\NodeInterface $node
    *   The parent node that was just updated.
@@ -305,7 +290,7 @@ final class SmartPathsService {
   }
 
   /**
-   * Handsoff a large set of descendants to the Drupal Batch API.
+   * Hands off a large set of descendants to the Drupal Batch API.
    */
   private function executeBatchUpdate(array $ids): void {
     $chunks = array_chunk($ids, 50);
@@ -318,7 +303,7 @@ final class SmartPathsService {
     }
 
     $batch = [
-      'title' => t('Updating Child URL Aliases...'),
+      'title' => new TranslatableMarkup('Updating child URL aliases...'),
       'operations' => $operations,
       'finished' => '\Drupal\leap_smartpaths\Batch\SmartPathsBatchHandler::finished',
     ];
@@ -357,14 +342,14 @@ final class SmartPathsService {
     foreach ($aliases as $alias_entity) {
       $alias_entity->setAlias($new_alias);
       $alias_entity->save();
-      Cache::invalidateTags($node->getCacheTags());
     }
+    $this->cacheInvalidator->invalidateTags($node->getCacheTags());
   }
 
   /**
    * Applies the configured state prefix to an alias, stripping old prefixes.
    */
-  public function applyStatePrefix(string $alias, EntityInterface $entity): string {
+  public function applyStatePrefix(string $alias, ContentEntityInterface $entity): string {
     $config_prefixes = $this->configFactory->get('leap_smartpaths.settings')->get('state_prefixes') ?? [];
 
     if (empty($config_prefixes)) {
@@ -384,7 +369,7 @@ final class SmartPathsService {
 
     if (!empty($all_slugs)) {
       $regex = '#^/(' . implode('|', $all_slugs) . ')(/|$)#';
-      $clean_alias = preg_replace($regex, '/', $alias);
+      $clean_alias = preg_replace($regex, '/', $alias) ?? $alias;
     }
 
     $clean_alias = '/' . ltrim($clean_alias, '/');

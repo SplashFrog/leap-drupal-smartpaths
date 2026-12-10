@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Drupal\leap_smartpaths\Form;
 
+use Drupal\Component\Utility\Html;
 use Drupal\Core\Config\ConfigFactoryInterface;
 use Drupal\Core\Config\TypedConfigManagerInterface;
 use Drupal\Core\Extension\ModuleHandlerInterface;
@@ -15,12 +16,11 @@ use Symfony\Component\DependencyInjection\ContainerInterface;
 /**
  * Configure Smart Paths settings.
  *
- * This administrative form allows site builders to independently configure
- * two distinct behaviors for every workflow state:
- * 1. Opt-Out: Prevent the state from receiving or triggering cascading URL updates.
- * 2. Prefixing: Force a specific slug (e.g., 'archived') to the start of the URL.
+ * Site builders configure two independent behaviors for every workflow state:
+ * 1. Opt-out: the state neither receives nor triggers cascading URL updates.
+ * 2. Prefixing: a slug (e.g. 'archived') is added to the start of the URL.
  */
-class SmartPathsSettingsForm extends ConfigFormBase {
+final class SmartPathsSettingsForm extends ConfigFormBase {
 
   /**
    * Constructs a SmartPathsSettingsForm object.
@@ -35,7 +35,7 @@ class SmartPathsSettingsForm extends ConfigFormBase {
   public function __construct(
     ConfigFactoryInterface $config_factory,
     TypedConfigManagerInterface $typed_config_manager,
-    private readonly ModuleHandlerInterface $moduleHandler,
+    protected ModuleHandlerInterface $moduleHandler,
   ) {
     parent::__construct($config_factory, $typed_config_manager);
   }
@@ -43,8 +43,8 @@ class SmartPathsSettingsForm extends ConfigFormBase {
   /**
    * {@inheritdoc}
    */
-  public static function create(ContainerInterface $container): self {
-    return new self(
+  public static function create(ContainerInterface $container): static {
+    return new static(
       $container->get('config.factory'),
       $container->get('config.typed'),
       $container->get('module_handler')
@@ -140,7 +140,7 @@ class SmartPathsSettingsForm extends ConfigFormBase {
       '#type' => 'table',
       '#header' => [
         $this->t('State'),
-        $this->t('Opt-Out of Cascading Updates<br><small>If checked, changing a parent will NOT update this item\'s URL.</small>'),
+        $this->t("Opt-Out of Cascading Updates<br><small>If checked, changing a parent will NOT update this item's URL.</small>"),
         $this->t('URL Prefix<br><small>Prepend this word to the alias (e.g. "archived"). Leave blank for none.</small>'),
       ],
     ];
@@ -148,12 +148,12 @@ class SmartPathsSettingsForm extends ConfigFormBase {
     foreach ($states as $state_id => $state) {
       $unique_state_id = "{$workflow_id}__{$state_id}";
 
-      // Determine the state label (supports Workflow state objects and strings).
+      // State label: supports Workflow state objects and plain strings.
       $label = (is_object($state) && method_exists($state, 'label')) ? $state->label() : (string) $state;
 
       $form_group[$workflow_id]['states'][$unique_state_id] = [
         'state_label' => [
-          '#markup' => '<strong>' . $label . '</strong>',
+          '#markup' => '<strong>' . Html::escape($label) . '</strong>',
         ],
         'opt_out' => [
           '#type' => 'checkbox',
@@ -214,7 +214,7 @@ class SmartPathsSettingsForm extends ConfigFormBase {
             // Process Prefix Textfield.
             $prefix = trim($values['prefix']);
             if (!empty($prefix)) {
-              // We store it as a sequence of mappings to adhere to strictly-typed config schemas.
+              // Stored as a sequence of mappings to match the config schema.
               $state_prefixes[] = [
                 'state_id' => $state_id,
                 'prefix' => $prefix,
@@ -226,8 +226,8 @@ class SmartPathsSettingsForm extends ConfigFormBase {
     }
 
     $this->config('leap_smartpaths.settings')
-      ->set('opt_out_states', array_values($opt_out_states))
-      ->set('state_prefixes', array_values($state_prefixes))
+      ->set('opt_out_states', $opt_out_states)
+      ->set('state_prefixes', $state_prefixes)
       ->save();
 
     parent::submitForm($form, $form_state);

@@ -1,8 +1,8 @@
 {
   "name": "splashfrog/leap_smartpaths",
-  "description": "Enterprise state-aware hierarchical URL alias management for Drupal 11.",
+  "description": "Nested, workflow-aware URL aliases built from parent content references.",
   "type": "drupal-module",
-  "homepage": "https://github.com/SplashFrog/leap-smartpaths",
+  "homepage": "https://github.com/SplashFrog/leap-drupal-smartpaths",
   "authors": [
     {
       "name": "Splash Frog",
@@ -12,8 +12,8 @@
     }
   ],
   "support": {
-    "issues": "https://github.com/SplashFrog/leap-smartpaths/issues",
-    "source": "https://github.com/SplashFrog/leap-smartpaths.git"
+    "issues": "https://github.com/SplashFrog/leap-drupal-smartpaths/issues",
+    "source": "https://github.com/SplashFrog/leap-drupal-smartpaths.git"
   },
   "require": {
     "php": ">=8.3",
@@ -26,5 +26,5 @@
       "Drupal\\leap_smartpaths\\": "src/"
     }
   },
-  "license": "GPL-3.0-or-later"
+  "license": "GPL-2.0-or-later"
 }
