@@ -1,7 +1,7 @@
 name: 'Splash Frog - Starter - Smart Paths'
-core_version_requirement: ^11.3
+core_version_requirement: ^11.3 || ^12
 type: module
-version: '1.1.0'
+version: '2.0.0'
 configure: leap_smartpaths.settings
 description: "Provides a way to create a smart URL path, showcasing a 'Nesting' way of content."
 package: 'Splash Frog'

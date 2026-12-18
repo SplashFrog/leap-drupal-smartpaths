@@ -257,11 +257,7 @@ display:
           separator: '-'
           hide_empty: false
       display_description: ''
-      display_extenders:
-        simple_sitemap_display_extender: {  }
-        metatag_display_extender:
-          metatags: {  }
-          tokenize: false
+      display_extenders: {  }
     cache_metadata:
       max-age: -1
       contexts:

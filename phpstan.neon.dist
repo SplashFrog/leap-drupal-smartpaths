@@ -1,0 +1,7 @@
+parameters:
+  level: 1
+  paths:
+    - src
+    - tests
+    - leap_smartpaths.module
+    - leap_smartpaths.install

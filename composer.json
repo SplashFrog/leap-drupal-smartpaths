@@ -17,7 +17,7 @@
   },
   "require": {
     "php": ">=8.3",
-    "drupal/core": "^11.3",
+    "drupal/core": "^11.3 || ^12",
     "drupal/pathauto": "^1.12",
     "drupal/token": "^1.11"
   },

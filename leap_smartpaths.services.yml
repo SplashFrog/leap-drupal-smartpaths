@@ -1,4 +1,10 @@
+parameters:
+  leap_smartpaths.skip_procedural_hook_scan: true
+
 services:
+  _defaults:
+    autoconfigure: true
+
   leap_smartpaths.logic:
     class: Drupal\leap_smartpaths\SmartPathsService
     arguments:

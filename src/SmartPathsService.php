@@ -9,8 +9,11 @@ use Drupal\Core\Cache\CacheTagsInvalidatorInterface;
 use Drupal\Core\Config\ConfigFactoryInterface;
 use Drupal\Core\Entity\ContentEntityInterface;
 use Drupal\Core\Entity\EntityInterface;
+use Drupal\Core\Entity\EntityMalformedException;
 use Drupal\Core\Entity\EntityPublishedInterface;
 use Drupal\Core\Entity\EntityTypeManagerInterface;
+use Drupal\Core\Entity\Exception\UndefinedLinkTemplateException;
+use Drupal\Core\Render\BubbleableMetadata;
 use Drupal\Core\StringTranslation\TranslatableMarkup;
 use Drupal\node\NodeInterface;
 use Drupal\pathauto\AliasCleanerInterface;
@@ -151,11 +154,13 @@ final class SmartPathsService {
    *   Optional: The loaded node to start traversal from.
    * @param array $options
    *   Additional options for Pathauto.
+   * @param \Drupal\Core\Render\BubbleableMetadata|null $bubbleable_metadata
+   *   Optional: Cacheability metadata to attach traversed ancestor tags to.
    *
    * @return string
    *   The full, nested parent URL prefix (e.g. 'services/consulting').
    */
-  public function buildParentPagePath(?int $node_id = NULL, ?NodeInterface $node = NULL, array $options = []): string {
+  public function buildParentPagePath(?int $node_id = NULL, ?NodeInterface $node = NULL, array $options = [], ?BubbleableMetadata $bubbleable_metadata = NULL): string {
     if ($node_id === NULL && $node === NULL) {
       return '';
     }
@@ -164,7 +169,13 @@ final class SmartPathsService {
       $node = $this->entityTypeManager->getStorage('node')->load($node_id);
     }
 
-    if (!$node instanceof NodeInterface || !$node->hasField(self::PARENT_FIELD) || $node->get(self::PARENT_FIELD)->isEmpty()) {
+    if (!$node instanceof NodeInterface) {
+      return '';
+    }
+
+    $bubbleable_metadata?->addCacheableDependency($node);
+
+    if (!$node->hasField(self::PARENT_FIELD) || $node->get(self::PARENT_FIELD)->isEmpty()) {
       return '';
     }
 
@@ -176,7 +187,7 @@ final class SmartPathsService {
 
     $do_loop = TRUE;
     while ($do_loop) {
-      $parent_data = $this->getParentPageData($parent_id, $options);
+      $parent_data = $this->getParentPageData($parent_id, $options, $bubbleable_metadata);
 
       if (!$parent_data['status']) {
         $do_loop = FALSE;
@@ -200,7 +211,7 @@ final class SmartPathsService {
   /**
    * Helper function to get a single cleaned URL segment and parent ID.
    */
-  private function getParentPageData(int $node_id, array $options = []): array {
+  private function getParentPageData(int $node_id, array $options = [], ?BubbleableMetadata $bubbleable_metadata = NULL): array {
     $data = [
       'status' => FALSE,
       'path' => '',
@@ -212,6 +223,7 @@ final class SmartPathsService {
       return $data;
     }
 
+    $bubbleable_metadata?->addCacheableDependency($parent_node);
     $data['status'] = TRUE;
     $data['path'] = $this->buildPageTitle($parent_node, $options);
 
@@ -387,6 +399,15 @@ final class SmartPathsService {
    */
   public function uniquifyAlias(string &$alias, EntityInterface $entity): void {
     $source = '/' . $entity->getEntityTypeId() . '/' . $entity->id();
+    if (!$entity->isNew() && $entity->hasLinkTemplate('canonical')) {
+      try {
+        $source = '/' . $entity->toUrl()->getInternalPath();
+      }
+      catch (EntityMalformedException | UndefinedLinkTemplateException | \UnexpectedValueException) {
+        // Keep the fallback source path.
+      }
+    }
+
     $langcode = $entity->language()->getId();
     $this->aliasUniquifier->uniquify($alias, $source, $langcode);
   }
